@@ -5166,9 +5166,12 @@ function formatStarSpecial(
     }
 
 
+    const iboxSuffix = analyzed.prefix === "**" ? "{iB x" + getPermutationCount(analyzed.number) + "}" : "";
+
     return (
         result +
-        parts.join("")
+        parts.join("") +
+        iboxSuffix
     );
 
 }
