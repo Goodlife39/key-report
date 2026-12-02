@@ -495,6 +495,7 @@ body {
    号码输入
 ===================================================== */
 
+.input-line-indicator { margin-right:auto; margin-left:12px; color:#147d91; font-size:14px; font-weight:700; white-space:nowrap; }
 #dInput {
 
     display: block;
@@ -523,7 +524,7 @@ body {
 
     color: #111;
 
-    caret-color: #111;
+    caret-color: #1679a6;
 }
 
 
@@ -1834,10 +1835,9 @@ body {
      金额
 ===================================================== -->
 
-<div
-    id="amountBar"
-    class="amount-bar"
->
+<div id="amountBar" class="amount-bar">
+
+    <span id="activeInputLineLabel" class="input-line-indicator">当前第 1 行</span>
 
     <div
         id="amountDisplay"
@@ -2588,8 +2588,13 @@ function getPasteOrderBetText() {
 }
 function openPasteOrderPage() {
     activeProduct = "haolong";
-    pasteOrderDate.value = dateInput.value || "D#";
-    pasteOrderNumbers.value = `${pasteOrderDate.value}\n`;
+    if (!String(pasteOrderNumbers.value || "").trim()) {
+        pasteOrderDate.value = dateInput.value || "D#";
+        pasteOrderNumbers.value = pasteOrderDate.value + "\n";
+    }
+    else {
+        pasteOrderDate.value = getPasteOrderDateCommand();
+    }
     updatePasteOrderProduct();
     updatePasteOrderTotal();
     showPage("pasteOrder");
@@ -2614,15 +2619,27 @@ function updatePasteOrderProduct() {
 function updatePasteOrderTotal() {
     const pasted = getPasteOrderBetText();
     pasteOrderDate.value = getPasteOrderDateCommand();
-    dateInput.value = pasteOrderDate.value;
-    numberInput.value = pasted;
     if (!pasted) {
         document.getElementById("pasteOrderAmount").textContent = "MYR 0.00";
         return;
     }
-    updateAmount();
-    const amount = document.getElementById("amountDisplay").textContent.replace(/^\$/, "");
-    document.getElementById("pasteOrderAmount").textContent = `MYR ${amount}`;
+
+    // 临时计算粘贴页金额，完成后恢复主投注框，避免清空正在编辑的号码。
+    const previousDate = dateInput.value;
+    const previousNumbers = numberInput.value;
+    try {
+        dateInput.value = pasteOrderDate.value;
+        numberInput.value = pasted;
+        updateAmount();
+        const amount = document.getElementById("amountDisplay").textContent.replace(/^\$/, "");
+        document.getElementById("pasteOrderAmount").textContent = "MYR " + amount;
+    }
+    finally {
+        dateInput.value = previousDate;
+        numberInput.value = previousNumbers;
+        updateAmount();
+        updateActiveLineHighlight();
+    }
 }
 
 function pasteOrderKey(key) {
@@ -2671,18 +2688,45 @@ function loadPasteOrderDraft() {
 async function pasteOrderFromClipboard() {
     try {
         if (!navigator.clipboard || !navigator.clipboard.readText) throw new Error("clipboard unavailable");
-        const text = await navigator.clipboard.readText();
-        if (text) {
-            const dateCommand = getPasteOrderDateCommand();
-            pasteOrderNumbers.value = /^D#/i.test(text.trimStart()) ? text : `${dateCommand}\n${text}`;
-            updatePasteOrderTotal();
+        const clipboardText = String(await navigator.clipboard.readText() || "").replace(/\r/g, "").trim();
+        if (!clipboardText) {
+            alert("剪贴板没有文字，当前号码已保留。");
+            return;
         }
-        pasteOrderNumbers.focus();
-        pasteOrderNumbers.setSelectionRange(pasteOrderNumbers.value.length,pasteOrderNumbers.value.length);
+
+        const field = pasteOrderNumbers;
+        const current = String(field.value || "");
+        const currentBets = getPasteOrderBetText();
+        const incomingLines = clipboardText.split("\n");
+        const incomingHasDate = incomingLines.length && (/^D#/i.test(incomingLines[0].trim()) || /^\d{1,2}\/\d{1,2}(?:~\d{1,2}\/\d{1,2})?$/.test(incomingLines[0].trim()));
+
+        if (incomingHasDate && !currentBets) {
+            field.value = clipboardText;
+        }
+        else {
+            if (incomingHasDate) {
+                const incomingDate = incomingLines.shift().trim();
+                if (incomingDate !== getPasteOrderDateCommand()) {
+                    alert("粘贴内容的日期和当前号码不同。当前号码已保留，请先清空再粘贴另一日期的号码。");
+                    return;
+                }
+            }
+            const addition = incomingLines.join("\n").trim();
+            if (!addition) return;
+            const base = current.replace(/\s+$/, "");
+            const headerOnly = !currentBets && base.length > 0;
+            field.value = headerOnly
+                ? base + "\n" + addition
+                : base + (base ? "\n" : "") + addition;
+        }
+
+        updatePasteOrderTotal();
+        field.focus();
+        field.setSelectionRange(field.value.length, field.value.length);
     }
     catch (error) {
         pasteOrderNumbers.focus();
-        alert("请在号码框长按并选择“粘贴”，或使用键盘 Ctrl+V。");
+        alert("剪贴板读取失败，原有号码已保留。请在安全网页中打开后再按 Paste。");
     }
 }
 
@@ -2700,9 +2744,14 @@ function buyPasteOrder() {
         pasteOrderNumbers.focus();
         return;
     }
+    const previousCount = getSavedReports().length;
     dateInput.value = getPasteOrderDateCommand();
     numberInput.value = pasted;
     generateReport();
+    if (getSavedReports().length > previousCount) {
+        pasteOrderNumbers.value = getPasteOrderDateCommand() + "\n";
+        updatePasteOrderTotal();
+    }
 }
 
 pasteOrderNumbers.addEventListener("input", updatePasteOrderTotal);
@@ -3695,50 +3744,24 @@ dateInput.addEventListener(
 
 
 function updateActiveLineHighlight() {
-
     const input = numberInput;
-
-    const style =
-        window.getComputedStyle(input);
-
-    const lineHeight =
-        parseFloat(style.lineHeight) ||
-        parseFloat(style.fontSize) * 1.65;
-
-    const paddingTop =
-        parseFloat(style.paddingTop) || 0;
-
-    const beforeCaret =
-        input.value.substring(
-            0,
-            input.selectionStart || 0
-        );
-
-    const lineIndex =
-        (beforeCaret.match(/\n/g) || []).length;
-
-    const lineTop =
-        paddingTop +
-        lineIndex * lineHeight -
-        input.scrollTop;
-
-    const lineBottom =
-        lineTop + lineHeight;
-
+    const style = window.getComputedStyle(input);
+    const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.65;
+    const paddingTop = parseFloat(style.paddingTop) || 0;
+    const beforeCaret = input.value.substring(0, input.selectionStart || 0);
+    const lineIndex = (beforeCaret.match(/\n/g) || []).length;
+    const indicator = document.getElementById("activeInputLineLabel");
+    if (indicator) indicator.textContent = "当前第 " + (lineIndex + 1) + " 行";
+    const lineTop = paddingTop + lineIndex * lineHeight - input.scrollTop;
+    const lineBottom = lineTop + lineHeight;
     if (lineBottom <= 0 || lineTop >= input.clientHeight) {
-
         input.style.backgroundImage = "none";
-
         return;
-
     }
-
     const visibleTop = Math.max(0, lineTop);
     const visibleBottom = Math.min(input.clientHeight, lineBottom);
-
     input.style.backgroundImage =
-        `linear-gradient(to bottom, transparent 0px, transparent ${visibleTop}px, #f9ead7 ${visibleTop}px, #f9ead7 ${visibleBottom}px, transparent ${visibleBottom}px)`;
-
+        "linear-gradient(to bottom, transparent 0px, transparent " + visibleTop + "px, #d5f0fb " + visibleTop + "px, #d5f0fb " + visibleBottom + "px, transparent " + visibleBottom + "px)";
 }
 
 
