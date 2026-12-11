@@ -4704,6 +4704,21 @@ function parseBasicLine(
     }
 
 
+    const dualModeMatch = line.match(/^(.+?)#(\d+)#(\d+)$/);
+    if (dualModeMatch) {
+        const bigQuantity = parseInt(dualModeMatch[2], 10);
+        const smallQuantity = parseInt(dualModeMatch[3], 10);
+        return {
+            number: dualModeMatch[1].trim(),
+            quantity: bigQuantity + smallQuantity,
+            bigQuantity,
+            smallQuantity,
+            multiMode: true,
+            mode: "big",
+            hasQuantity: true,
+            convertToMtw
+        };
+    }
     if (activeProduct === "haolong") {
 
         const bigSmallBoomMatch = line.match(/^(.+?)-(\d+)-(\d+)-(\d+)$/);
@@ -4742,44 +4757,6 @@ function parseBasicLine(
             };
         }
 
-        const dualModeMatch =
-            line.match(
-                /^(.+?)#(\d+)#(\d+)$/
-            );
-
-        if (dualModeMatch) {
-
-            const bigQuantity =
-                parseInt(dualModeMatch[2], 10);
-
-            const smallQuantity =
-                parseInt(dualModeMatch[3], 10);
-
-            return {
-
-                number:
-                    dualModeMatch[1].trim(),
-
-                quantity:
-                    bigQuantity + smallQuantity,
-
-                bigQuantity:
-                    bigQuantity,
-
-                smallQuantity:
-                    smallQuantity,
-
-                multiMode: true,
-
-                mode: "big",
-
-                hasQuantity: true,
-
-                convertToMtw: convertToMtw
-
-            };
-
-        }
 
     }
 
