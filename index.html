@@ -2873,10 +2873,29 @@ function getTicketReportForDisplay(ticket) {
 function getWinningBetInfo(ticket, number, rawLine, prize) {
     const source = String(rawLine || "");
     const hasLeadingBox = /^\s*\*\*\s*\d{4}/.test(source);
+    const hasIboxPositionReport = /^\s*\(IB\)\s*\d{4}=.*\b(?:SA|SB|SC|SD|SE)\s*\d/i.test(source);
     const hasTrailingBom = /^\s*\d{4}\s*\*\*/.test(source);
     if (hasTrailingBom && prize !== "1") return {stake: 0, ways: 1, positionBet: true};
     const isBom = /^\s*\d{4}\s*\*\*/.test(source);
     const reportLines = String(ticket.report || "").split(/\r?\n/);
+
+    // 前置 **号码** 是 IBox：每个正字/位置奖单独取 SA/SB/SC/SD/SE 金额，
+    // 使用 BOM 奖金，并按该号码的不同排列数分摊。
+    if (hasLeadingBox || hasIboxPositionReport) {
+        const positionCode = {"1": "SA", "2": "SB", "3": "SC", S: "SD", C: "SE"}[prize];
+        const positionMatch = positionCode
+            ? source.match(new RegExp("(?:^|[=\\s-])" + positionCode + "\\s*(\\d+(?:\\.\\d+)?)", "i"))
+            : null;
+        const numberMatch = source.match(/\b\d{4}\b/);
+        const ways = numberMatch
+            ? getUniqueDailyPermutations(numberMatch[0]).length
+            : 1;
+        return {
+            stake: positionMatch ? Number(positionMatch[1]) || 0 : 0,
+            ways: ways || 1,
+            positionBet: true
+        };
+    }
     const matchingReportLines = reportLines.filter(line => {
         if (!/(?:=|\s)(?:B|S|SA|SB|SC|SD|SE)\s*\d/i.test(line)) return false;
         const sourceNumbers = line.match(/\d{4}/g) || [];
@@ -2938,7 +2957,13 @@ function getWinningPayout(code, prize, ticket, number, rawLine) {
     if (!stake) return null;
     const payoutBase = positionBet ? (multiPositionPrize[prize] || 0) : base;
     const amount = (payoutBase * stake) / ways;
-    return {payout: String(Number(amount.toFixed(2))), betAmount: String(Number((stake / ways).toFixed(3)))};
+    return {
+        payoutBase: String(Number(payoutBase)),
+        stake: String(Number(stake)),
+        ways: ways,
+        payout: String(Number(amount.toFixed(2))),
+        betAmount: String(Number((stake / ways).toFixed(3)))
+    };
 }
 
 const APP_SETTINGS_STORAGE_KEY = "lottery_app_settings_v1";
@@ -5054,22 +5079,15 @@ function formatNormal(
     quantity,
     mode
 ) {
-
-    if (
-        mode === "small"
-    ) {
-
-        return (
-            `${number}=S${quantity}`
-        );
-
+    if (String(number).length === 6) {
+        return String(number) + "=(6D)" + quantity;
     }
 
+    if (mode === "small") {
+        return String(number) + "=S" + quantity;
+    }
 
-    return (
-        `${number}=B${quantity}`
-    );
-
+    return String(number) + "=B" + quantity;
 }
 
 
@@ -5709,11 +5727,12 @@ function formatHaolongItem(item, analyzed) {
     }
 
     if (analyzed.type === "normal") {
+        if (String(analyzed.number).length === 6) {
+            return String(analyzed.number) + "=6D" + item.quantity;
+        }
 
         const mode = item.mode === "small" ? "S" : "B";
-
-        return `${analyzed.number}=${mode}${item.quantity}`;
-
+        return String(analyzed.number) + "=" + mode + item.quantity;
     }
 
     if (analyzed.type === "bao") {
