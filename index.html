@@ -2898,7 +2898,7 @@ function getWinningBetInfo(ticket, number, rawLine, prize) {
     }
     const matchingReportLines = reportLines.filter(line => {
         if (!/(?:=|\s)(?:B|S|SA|SB|SC|SD|SE)\s*\d/i.test(line)) return false;
-        const sourceNumbers = line.match(/\d{4}/g) || [];
+        const sourceNumbers = getDailyNumbersFromBetLine(line);
         return sourceNumbers.some(sourceNumber => sourceNumber === String(number) || getUniqueDailyPermutations(sourceNumber).includes(String(number)));
     });
     const reportLine = matchingReportLines.find(line => /\(IB\)|ibox|iB\s*x/i.test(line) === hasLeadingBox) || matchingReportLines[0];
@@ -2918,10 +2918,11 @@ function getWinningBetInfo(ticket, number, rawLine, prize) {
         const stakes = [...reportLine.matchAll(/\b(?:SA|SB|SC|SD|SE|B|S)\s*(\d+(?:\.\d+)?)/gi)].map(match => Number(match[1]) || 0);
         const stake = stakes.reduce((sum, value) => sum + value, 0) || 1;
         const packMatch = reportLine.match(/(?:i\s*box|ibox|iB|box)\s*x?\s*(\d+)/i);
+        const isPrefixBox = /^\s*\d+\(\d{3}\)/.test(reportLine);
         const sourceNumberMatch = source.match(/\d{4}/);
         const ways = hasLeadingBox && sourceNumberMatch
             ? getUniqueDailyPermutations(sourceNumberMatch[0]).length
-            : packMatch ? Number(packMatch[1]) : 1;
+            : isPrefixBox ? 1 : packMatch ? Number(packMatch[1]) : 1;
         return {stake, ways: ways || 1};
     }
     const stakeTokens = [...source.matchAll(/#(\d+)/g)];
